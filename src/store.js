@@ -103,13 +103,14 @@ export function text(value,max=250,min=0){const v=String(value??'').trim();if(v.
 export function int(value,min=0,max=100000000){const v=Number(value);if(!Number.isSafeInteger(v)||v<min||v>max)throw Object.assign(Error('Invalid numeric value.'),{status:400});return v;}
 export function emailAddress(value){const v=text(value,254,3).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw Object.assign(Error('Invalid email address.'),{status:400});return v;}
 export function productInput(f,old){
-  const variants=JSON.parse(text(f.variants,12000,2));
+  const productId=old?.id||id(),sku=old?.sku||'JM-'+productId.replaceAll('-','').toUpperCase();
+  const variants=f.variants?JSON.parse(text(f.variants,12000,2)):old?.variants?.length>1?old.variants:[{sku:old?.variants?.[0]?.sku||sku,size:old?.variants?.[0]?.size||'',color:old?.variants?.[0]?.color||'',quantity:int(f.quantity,0,1000000)}];
   if(!Array.isArray(variants)||!variants.length||variants.length>100)throw Object.assign(Error('Provide 1–100 variations.'),{status:400});
   const seen=new Set();
   const normalized=variants.map(v=>{const sku=text(v.sku,80,1);if(seen.has(sku))throw Object.assign(Error('Duplicate variation SKU.'),{status:400});seen.add(sku);return {sku,size:text(v.size,80),color:text(v.color,80),quantity:int(v.quantity,0,1000000)};});
   const original=dollars(f.price,1),sale=f.salePrice===''||f.salePrice==null?null:dollars(f.salePrice,1,original);
   const gender=text(f.gender,12);if(!['Men','Women','Unisex'].includes(gender))throw Object.assign(Error('Invalid collection.'),{status:400});
-  return {id:old?.id||id(),name:text(f.name,150,1),description:text(f.description,6000,1),price:original,salePrice:sale,category:text(f.category,100,1),gender,material:text(f.material,100),metal:text(f.metal,100),gemstone:text(f.gemstone,100),sku:text(f.sku,80,1),variants:normalized,published:f.published==='on',featured:f.featured==='on',newArrival:f.newArrival==='on',comingSoon:f.comingSoon==='on',media:old?.media||[],created:old?.created||Date.now(),updated:Date.now(),revision:token()};
+  return {id:productId,name:text(f.name,150,1),description:text(f.description,6000,1),price:original,salePrice:sale,category:text(f.category,100,1),gender,material:text(f.material??old?.material,100),metal:text(f.metal??old?.metal,100),gemstone:text(f.gemstone??old?.gemstone,100),sku,variants:normalized,published:f.published==='on',featured:f.featured==='on',newArrival:f.newArrival==='on',comingSoon:f.comingSoon==='on',media:old?.media||[],created:old?.created||Date.now(),updated:Date.now(),revision:token()};
 }
 export async function quote(cart,code=''){
   if(!Array.isArray(cart)||cart.length>50)throw Object.assign(Error('Cart limit exceeded.'),{status:400});

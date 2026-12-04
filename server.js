@@ -80,7 +80,7 @@ async function route(req,res){
     if(m==='GET'&&p==='/')return html(res,null,'Fine jewelry','<section class="hero"><div><p class="eyebrow">Made in Wilton, Connecticut</p><h1>Jewelry for every chapter.</h1><p>Our collections are being prepared. Check back soon.</p></div><img src="/logo.png" alt="J &amp; M Designs" width="310" height="261"></section>');
     fail(503,'The store database is not configured.');
   }
-  const s=await db.session(req,res);
+  const s=(m==='GET'&&!req.headers.cookie&&['/','/shop','/men','/women','/featured','/new','/about','/privacy','/terms','/shipping'].includes(p))?{role:'guest',cart:[]}:await db.session(req,res);
   if(p==='/admin'||p.startsWith('/admin/'))requireRole(s,'admin');
   if(m==='POST'){
     const allowedOrigins=new Set([origin,'https://www.jandmdesigns.shop','https://jandmdesigns.shop']);
@@ -174,11 +174,18 @@ async function route(req,res){
       return redirect(res,'/message/'+t.id);
     }
     if(p==='/admin/messages/status'){const t=await getThread(f.id,s);await db.evalScript("local t=cjson.decode(redis.call('GET',KEYS[1]));if t.status=='open' then t.status='resolved' else t.status='open' end;redis.call('SET',KEYS[1],cjson.encode(t));return 1",[k('thread',t.id)],[]);await db.audit('conversation status updated',t.id);return redirect(res,'/message/'+t.id);}
+    if(p==='/admin/categories/add'){
+      const name=text(f.name,100,1);await redis('SADD',k('categories'),name);return redirect(res,f.back==='product'?'/admin/product':'/admin/categories');
+    }
+    if(p==='/admin/pages/save'){
+      if(!Object.hasOwn(policies,f.page))fail(400,'Unknown page.');
+      await set(k('policy',f.page),text(f.body,30000,1));await db.audit('website page updated',f.page);return redirect(res,'/admin/pages');
+    }
     if(p==='/admin/products/save'){
       const old=f.id?await getProduct(f.id):null;
       let product;try{product=db.productInput(f,old);}catch(e){if(e instanceof SyntaxError)fail(400,'Variations must be valid JSON.');throw e;}
       const result=await db.evalScript("local raw=redis.call('GET',KEYS[1]); if ARGV[1]~='' and (not raw or cjson.decode(raw).revision~=ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2]);redis.call('ZADD',KEYS[2],ARGV[3],KEYS[1]);return 1",[k('product',product.id),productsIndex],[old?.revision||'',JSON.stringify(product),product.created]);
-      if(result!==1)fail(409,'Product changed. Retry.');await db.audit('product saved',product.id);return redirect(res,'/admin/product?id='+product.id);
+      if(result!==1)fail(409,'Product changed. Retry.');await redis('SADD',k('categories'),product.category);await db.audit('product saved',product.id);return redirect(res,'/admin/product?id='+product.id);
     }
     if(p==='/admin/products/delete'||p==='/admin/products/media-remove'||p==='/admin/products/media-primary'){
       const product=await getProduct(f.id),media=product.media.find(m=>m.id===f.media);
@@ -250,17 +257,24 @@ async function route(req,res){
   if(p.startsWith('/order/')){requireRole(s,'customer');const o=await getOrder(p.split('/')[2],s);return page(res,s,'Order '+o.number,orderDetails(o,s)+v.link('/support?order='+o.id,'Contact support about this order'));}
   if(p==='/support'){if(s.role==='guest')return page(res,s,'Customer support','<p>Sign in to start a private support conversation.</p>'+v.link('/account','Sign in'));if(s.role==='admin')return redirect(res,'/admin/messages');const off=offset(u),list=await db.page(k('userThreads',s.user),off,25);return page(res,s,'Customer support',v.form('/messages/new',s,v.input('subject','Subject','','text','required')+v.input('order','Order ID (optional)',u.searchParams.get('order')||'')+v.area('message','Message'),'Start conversation')+'<h2>Your conversations</h2>'+list.slice(0,24).map(t=>'<div class="panel">'+v.link('/message/'+t.id,t.subject)+'<p>'+v.esc(t.status)+(t.unreadCustomer?' · New replies':'')+'</p></div>').join('')+navPage(u,off,list.length>24));}
   if(p.startsWith('/message/')){if(!['customer','admin'].includes(s.role))fail(401,'Sign in to view messages.');const t=await getThread(p.split('/')[2],s);return page(res,s,t.subject,await threadView(t,s));}
-  if(policies[p])return page(res,s,policies[p][0],'<p>'+v.esc(policies[p][1])+'</p>');
+  if(Object.hasOwn(policies,p))return page(res,s,policies[p][0],'<div class="panel pre">'+v.esc((await get(k('policy',p)))??policies[p][1])+'</div>');
   if(p==='/admin'){
     const [products,orders,customers,threads]=await Promise.all([redis('ZCARD',productsIndex),redis('ZCARD',ordersIndex),redis('ZCARD',k('users')),redis('ZCARD',threadsIndex)]);
     const recent=await db.page(ordersIndex,0,10);
     return adminPage(res,s,'Dashboard','<div class="stats">'+[['Product records',products],['Order requests',orders],['Customers',customers],['Conversations',threads]].map(([l,n])=>'<div class="stat">'+l+'<strong>'+n+'</strong></div>').join('')+'</div><p class="notice">Online payments disabled. Unpaid requests do not reserve inventory or count as revenue.</p><h2>Recent orders</h2>'+recent.map(x=>v.orderCard(x,true)).join('')+v.form('/logout',s,'','Sign out'));
   }
-  if(p==='/admin/products'||p==='/admin/inventory'){const off=offset(u),list=await db.page(productsIndex,off,25);return adminPage(res,s,p.endsWith('inventory')?'Inventory':'Products',v.link('/admin/product','Add product')+list.slice(0,24).filter(x=>!x.deleted).map(x=>'<div class="panel"><h3>'+v.esc(x.name)+'</h3><p>'+v.esc(x.sku)+' · '+(x.published?'Published':'Draft')+' · Stock '+db.stock(x)+(db.stock(x)<=5?' · Low stock':'')+'</p>'+x.variants.map(z=>'<p>'+v.esc(z.sku)+' — '+z.quantity+'</p>').join('')+v.link('/admin/product?id='+x.id,'Edit product')+'</div>').join('')+navPage(u,off,list.length>24));}
+  if(p==='/admin/products'||p==='/admin/inventory'){const off=offset(u),list=await db.page(productsIndex,off,25);return adminPage(res,s,p.endsWith('inventory')?'Inventory':'Products',v.link('/admin/product','Add product')+list.slice(0,24).filter(x=>!x.deleted).map(x=>'<div class="panel"><h3>'+v.esc(x.name)+'</h3><p>'+(x.published?'Published':'Draft')+' · Stock '+db.stock(x)+(db.stock(x)<=5?' · Low stock':'')+'</p>'+v.link('/admin/product?id='+x.id,'Edit product')+'</div>').join('')+navPage(u,off,list.length>24));}
+  if(p==='/admin/categories'){
+    const categories=await redis('SMEMBERS',k('categories'));return adminPage(res,s,'Categories',v.form('/admin/categories/add',s,v.input('name','New category','','text','required maxlength="100"'),'Add category')+'<div class="panel">'+categories.map(x=>'<p>'+v.esc(x)+'</p>').join('')+'</div>');
+  }
+  if(p==='/admin/pages'){
+    const entries=await Promise.all(Object.entries(policies).map(async ([path,[title,body]])=>v.form('/admin/pages/save',s,'<h2>'+v.esc(title)+'</h2><input type="hidden" name="page" value="'+v.esc(path)+'">'+v.area('body','Page content',(await get(k('policy',path)))??body),'Save page')));
+    return adminPage(res,s,'Website pages',entries.join(''));
+  }
   if(p==='/admin/product'){
     const product=u.searchParams.get('id')?await getProduct(u.searchParams.get('id')):null;
     const media=product?'<h2>Product media</h2>'+product.media.map(x=>'<div class="panel">'+(x.type.startsWith('image/')?'<img width="150" src="/media/'+x.id+'" alt="Product preview">':'<video width="220" controls src="/media/'+x.id+'"></video>')+v.form('/admin/products/media-primary',s,'<input type="hidden" name="id" value="'+product.id+'"><input type="hidden" name="media" value="'+x.id+'">','Move to first')+v.form('/admin/products/media-remove',s,'<input type="hidden" name="id" value="'+product.id+'"><input type="hidden" name="media" value="'+x.id+'">','Remove media')+'</div>').join('')+(mediaConfigured?'<form class="form" method="post" action="/admin/products/upload?id='+product.id+'" enctype="multipart/form-data">'+v.csrf(s)+'<label>Choose image or video<input required type="file" name="media" accept="image/jpeg,image/png,image/webp,image/avif,video/mp4,video/webm"></label><button>Upload media</button></form>':'<p>B2 media storage is not configured.</p>')+v.form('/admin/products/delete',s,'<input type="hidden" name="id" value="'+product.id+'">','Delete product'):'<p>Save the product before uploading media.</p>';
-    return adminPage(res,s,product?'Edit product':'Add product',v.productForm(s,product||{})+media);
+    return adminPage(res,s,product?'Edit product':'Add product',v.form('/admin/categories/add',s,'<input type="hidden" name="back" value="product">'+v.input('name','New category','','text','required maxlength="100"'),'Add category')+v.productForm(s,product||{},[...new Set(['Rings','Necklaces','Bracelets','Earrings',...await redis('SMEMBERS',k('categories'))])])+media);
   }
   if(p==='/admin/orders'){const off=offset(u),list=await db.page(ordersIndex,off,25);return adminPage(res,s,'Orders',list.slice(0,24).map(x=>v.orderCard(x,true)).join('')+navPage(u,off,list.length>24));}
   if(p.startsWith('/admin/order/')){const o=await getOrder(p.split('/')[3],s),statusOptions=o.paymentStatus==='Paid'?['Processing','Preparing for Shipment','Shipped','Delivered','Cancelled']:['Pending Payment','Cancelled'];return adminPage(res,s,'Order '+o.number,orderDetails(o,s)+v.form('/admin/orders/update',s,'<input type="hidden" name="id" value="'+o.id+'"><label>Fulfillment status<select name="status">'+statusOptions.map(x=>'<option '+(x===o.status?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'+v.input('carrier','Carrier',o.carrier)+v.input('tracking','Tracking number',o.tracking)+v.area('notes','Private notes',o.notes?open(o.notes,'notes:'+o.id):''),'Update order'));}
