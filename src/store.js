@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, createHmac, createCipheriv, createDecipheriv, timingSafeEqual } from 'node:crypto';
 export const env = process.env;
 export const production = env.NODE_ENV === 'production';
-export const origin = new URL(env.PUBLIC_URL || 'http://localhost:3000').origin;
+export const origin = new URL(env.PUBLIC_URL || (env.RAILWAY_PUBLIC_DOMAIN ? 'https://'+env.RAILWAY_PUBLIC_DOMAIN : 'http://localhost:3000')).origin;
 if (production && !origin.startsWith('https:')) throw Error('PUBLIC_URL must use HTTPS in production');
 if (env.PAYMENT_PROVIDER && env.PAYMENT_PROVIDER !== 'disabled') throw Error('Unsupported payment provider');
 const required = ['SESSION_SECRET','ENCRYPTION_KEY','ADMIN_EMAIL','ADMIN_PASSWORD_HASH','UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN'];
@@ -9,7 +9,7 @@ export const configured = required.every(k => Boolean(env[k]));
 const secret = env.SESSION_SECRET || randomBytes(32).toString('hex');
 const key = env.ENCRYPTION_KEY ? Buffer.from(env.ENCRYPTION_KEY,'base64') : randomBytes(32);
 if (configured && (secret.length < 32 || key.length !== 32 || !/^\$2[aby]\$(1[2-6])\$[./A-Za-z0-9]{53}$/.test(env.ADMIN_PASSWORD_HASH))) throw Error('Invalid security configuration');
-if (production && !configured) throw Error('Required environment variables missing');
+if (production && !configured) console.warn('Store in setup mode: required environment variables missing; account and order routes disabled.');
 const redisURL = env.UPSTASH_REDIS_REST_URL;
 if (redisURL && new URL(redisURL).protocol !== 'https:') throw Error('Redis REST requires HTTPS');
 export const id = () => randomUUID();
