@@ -67,7 +67,7 @@ async function route(req,res){
   }
   if(m==='GET'||m==='HEAD'){
     if(p==='/health'){
-      try{if(db.configured)await redis('PING');else if(production)throw Error('unconfigured');res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({status:'ok',database:db.configured?'configured':'not configured'}));}
+      try{if(db.configured)await redis('PING');res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({status:'ok',database:db.configured?'configured':'not configured'}));}
       catch{res.writeHead(503);return res.end('Unavailable');}
     }
     if(p==='/logo.png'||p==='/assets/store.css'){res.writeHead(200,{'Content-Type':p.endsWith('.png')?'image/png':'text/css; charset=utf-8','Cache-Control':'public, max-age=3600'});return res.end(m==='HEAD'?undefined:p.endsWith('.png')?logo:css);}
