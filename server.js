@@ -83,7 +83,15 @@ async function route(req,res){
   const s=await db.session(req,res);
   if(p==='/admin'||p.startsWith('/admin/'))requireRole(s,'admin');
   if(m==='POST'){
-    if(req.headers.origin!==origin)fail(403,'Request origin is not permitted.');
+    const allowedOrigins=new Set([origin,'https://www.jandmdesigns.shop','https://jandmdesigns.shop']);
+    let requestOrigin=req.headers.origin;
+    if(!requestOrigin && typeof req.headers.referer==='string'){
+      try{requestOrigin=new URL(req.headers.referer).origin;}catch{}
+    }
+    if(!allowedOrigins.has(requestOrigin)){
+      console.warn('Request origin rejected',typeof requestOrigin==='string'?'unapproved origin':'missing origin and referer');
+      fail(403,'Request origin is not permitted.');
+    }
     if(!await db.rate('write:'+s.raw,120,60))fail(429,'Too many requests. Try again later.');
     if(p==='/admin/products/upload'){
       const product=await getProduct(u.searchParams.get('id'));if(product.media.length>=20)fail(400,'Media limit reached.');
