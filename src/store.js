@@ -36,9 +36,9 @@ export function open(value, context) {
 export async function redis(...command) {
   if (!redisURL || !env.UPSTASH_REDIS_REST_TOKEN) throw Error('Database not configured');
   const response=await fetch(redisURL,{method:'POST',headers:{Authorization:'Bearer '+env.UPSTASH_REDIS_REST_TOKEN,'Content-Type':'application/json'},body:JSON.stringify(command),signal:AbortSignal.timeout(10000)});
-  if(!response.ok) throw Error('Database unavailable');
+  if(!response.ok) { console.error('Redis HTTP failure',response.status,command[0]); throw Object.assign(Error('Database temporarily unavailable'),{status:503}); }
   const result=await response.json();
-  if(result.error) throw Error('Database operation failed');
+  if(result.error) { console.error('Redis command rejected',command[0],String(result.error).split(/[ :]/)[0].replace(/[^A-Z_]/g,'').slice(0,24)); throw Object.assign(Error('Database operation failed'),{status:503}); }
   return result.result;
 }
 const prefix='jm:v1:';
