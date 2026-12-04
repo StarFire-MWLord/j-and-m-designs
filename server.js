@@ -15,7 +15,9 @@ const html=(res,s,title,body,status=200,description)=>{res.writeHead(status,{'Co
 const page=(res,s,title,body,status=200)=>html(res,s,title,v.title(title)+body,status);
 const validId=x=>/^[0-9a-f-]{36}$/i.test(x||'');
 const requireRole=(s,role)=>{if(s.role!==role)fail(s.role==='guest'?401:403,'Please sign in with the appropriate account.');};
-const password=p=>{if(typeof p!=='string'||p.length<12||Buffer.byteLength(p)>72)fail(400,'Use a password of at least 12 characters and no more than 72 UTF-8 bytes.');return p;};
+const password=p=>{if(typeof p!=='string'||[...p].length<9||!/[A-Z]/.test(p)||!/[0-9]/.test(p))fail(400,'Your password must have at least 9 characters, one uppercase letter and one number.');if(Buffer.byteLength(p)>72)fail(400,'Password is too long (maximum 72 UTF-8 bytes).');return p;};
+const passwordRules='<p class="password-help">At least 9 characters, one uppercase letter and one number. Special characters are optional.</p>';
+const newPasswordAttrs='required autocomplete="new-password" minlength="9" maxlength="72" pattern="(?=.*[A-Z])(?=.*[0-9]).{9,}" title="At least 9 characters, one uppercase letter and one number"';
 const hash=p=>bcrypt.hash(password(p),12);
 const now=()=>Date.now();
 function headers(res){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'self'; img-src 'self' https://*.backblazeb2.com; media-src 'self' https://*.backblazeb2.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'");if(production)res.setHeader('Strict-Transport-Security','max-age=31536000');}
@@ -41,7 +43,7 @@ async function consumeToken(raw,purpose){
   const key=k('token',purpose,digest(raw));const data=await redis('GETDEL',key);
   if(!data)fail(400,'Invalid or expired link.');return JSON.parse(data);
 }
-const authForm=(s,registration=false)=>v.form(registration?'/register':'/login',s,(registration?v.input('name','Full name','','text','required autocomplete="name"'):'')+v.input('email','Email address','','email','required autocomplete="email"')+v.input('password','Password','','password','required autocomplete="'+(registration?'new-password':'current-password')+'"'),registration?'Create account':'Sign in');
+const authForm=(s,registration=false)=>v.form(registration?'/register':'/login',s,(registration?v.input('name','Full name','','text','required autocomplete="name"'):'')+v.input('email','Email address','','email','required autocomplete="email"')+v.input('password','Password','','password',registration?newPasswordAttrs:'required autocomplete="current-password"')+(registration?passwordRules:''),registration?'Create account':'Sign in');
 const addressForm=(a={})=>v.input('name','Recipient',a.name,'text','required')+v.input('street','Street address',a.street,'text','required')+v.input('city','City',a.city,'text','required')+v.input('state','State / region',a.state,'text','required')+v.input('postal','Postal code',a.postal,'text','required')+v.input('country','Country',a.country||'US','text','required');
 function address(f){return {name:text(f.name,120,1),street:text(f.street,240,1),city:text(f.city,100,1),state:text(f.state,100,1),postal:text(f.postal,30,1),country:text(f.country,60,1)};}
 function orderDetails(o,s){
@@ -246,7 +248,7 @@ async function route(req,res){
   }
   if(p==='/register')return page(res,s,'Create account',authForm(s,true));
   if(p==='/forgot')return page(res,s,'Reset password',emailAvailable()?v.form('/forgot',s,v.input('email','Email','','email','required'),'Request reset link'):'<p>Email password reset is unavailable until email service is configured.</p>');
-  if(p==='/reset'||p==='/verify')return page(res,s,p==='/reset'?'Set new password':'Verify email',v.form(p,s,'<input type="hidden" name="token" value="'+v.esc(u.searchParams.get('token')||'')+'">'+(p==='/reset'?v.input('password','New password','','password','required autocomplete="new-password"'):'') ,p==='/reset'?'Reset password':'Verify email'));
+  if(p==='/reset'||p==='/verify')return page(res,s,p==='/reset'?'Set new password':'Verify email',v.form(p,s,'<input type="hidden" name="token" value="'+v.esc(u.searchParams.get('token')||'')+'">'+(p==='/reset'?v.input('password','New password','','password',newPasswordAttrs)+passwordRules:'') ,p==='/reset'?'Reset password':'Verify email'));
   if(p==='/cart'||p==='/checkout'){
     if(p==='/checkout'){requireRole(s,'customer');const user=await db.userById(s.user),q=await db.quote(s.cart,s.code||'');return page(res,s,'Checkout','<p class="notice">Online payments are unavailable. You may submit an unpaid order request. No charge is made, stock is not reserved, and fulfillment is not guaranteed.</p>'+v.totals(q)+(q.lines.length?v.form('/checkout',s,addressForm(profile(user).addresses[0]),'Submit unpaid order request'):'<p>Your bag is empty.</p>'));}
     let q=null;try{q=await db.quote(s.cart,s.code||'');}catch(e){if(!e.status)throw e;}
