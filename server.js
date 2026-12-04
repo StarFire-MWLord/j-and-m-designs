@@ -17,7 +17,7 @@ const requireRole=(s,role)=>{if(s.role!==role)fail(s.role==='guest'?401:403,'Ple
 const password=p=>{if(typeof p!=='string'||p.length<12||Buffer.byteLength(p)>72)fail(400,'Use a password of at least 12 characters and no more than 72 UTF-8 bytes.');return p;};
 const hash=p=>bcrypt.hash(password(p),12);
 const now=()=>Date.now();
-function headers(res){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'self'; img-src 'self' https://*.backblazeb2.com; media-src 'self' https://*.backblazeb2.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'");if(production)res.setHeader('Strict-Transport-Security','max-age=31536000');}
+function headers(res){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'self'; img-src 'self' https://*.backblazeb2.com; media-src 'self' https://*.backblazeb2.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'");if(production)res.setHeader('Strict-Transport-Security','max-age=31536000');}
 async function fields(req,s){if(!String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))fail(415,'Unsupported request format.');let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>65536)fail(413,'Request too large.');chunks.push(chunk);}const f=Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));if(!db.equal(f.csrf||'',s.csrf))fail(403,'Invalid form token. Refresh and try again.');return f;}
 const productsIndex=k('products'),ordersIndex=k('orders'),threadsIndex=k('threads');
 const offset=u=>{const n=Number(u.searchParams.get('offset')||0);return Number.isSafeInteger(n)&&n>=0&&n<=100000?n:0;};
@@ -89,7 +89,7 @@ async function route(req,res){
       try{requestOrigin=new URL(req.headers.referer).origin;}catch{}
     }
     if(!allowedOrigins.has(requestOrigin)){
-      console.warn('Request origin rejected',typeof requestOrigin==='string'?'unapproved origin':'missing origin and referer');
+      console.warn('Request origin rejected',requestOrigin==='null'?'opaque null origin':typeof requestOrigin==='string'?'unapproved origin':'missing origin and referer');
       fail(403,'Request origin is not permitted.');
     }
     if(!await db.rate('write:'+s.raw,120,60))fail(429,'Too many requests. Try again later.');
