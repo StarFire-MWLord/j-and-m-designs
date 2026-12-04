@@ -5,13 +5,18 @@ export const origin = new URL(env.PUBLIC_URL || (env.RAILWAY_PUBLIC_DOMAIN ? 'ht
 if (production && !origin.startsWith('https:')) throw Error('PUBLIC_URL must use HTTPS in production');
 if (env.PAYMENT_PROVIDER && env.PAYMENT_PROVIDER !== 'disabled') throw Error('Unsupported payment provider');
 const required = ['SESSION_SECRET','ENCRYPTION_KEY','ADMIN_EMAIL','ADMIN_PASSWORD_HASH','UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN'];
-export const configured = required.every(k => Boolean(env[k]));
-const secret = env.SESSION_SECRET || randomBytes(32).toString('hex');
-const key = env.ENCRYPTION_KEY ? Buffer.from(env.ENCRYPTION_KEY,'base64') : randomBytes(32);
-if (configured && (secret.length < 32 || key.length !== 32 || !/^\$2[aby]\$(1[2-6])\$[./A-Za-z0-9]{53}$/.test(env.ADMIN_PASSWORD_HASH))) throw Error('Invalid security configuration');
-if (production && !configured) console.warn('Store in setup mode: required environment variables missing; account and order routes disabled.');
+const missing = required.filter(k => !env[k]);
+const invalid = [];
+if (env.SESSION_SECRET && env.SESSION_SECRET.length < 32) invalid.push('SESSION_SECRET (minimum 32 characters)');
+if (env.ENCRYPTION_KEY && Buffer.from(env.ENCRYPTION_KEY,'base64').length !== 32) invalid.push('ENCRYPTION_KEY (32 bytes encoded as base64)');
+if (env.ADMIN_PASSWORD_HASH && !/^\$2[aby]\$(1[2-6])\$[./A-Za-z0-9]{53}$/.test(env.ADMIN_PASSWORD_HASH)) invalid.push('ADMIN_PASSWORD_HASH (bcrypt hash, cost 12–16)');
+if (env.UPSTASH_REDIS_REST_URL) { try { if (new URL(env.UPSTASH_REDIS_REST_URL).protocol !== 'https:') invalid.push('UPSTASH_REDIS_REST_URL (HTTPS required)'); } catch { invalid.push('UPSTASH_REDIS_REST_URL (invalid URL)'); } }
+export const configured = missing.length === 0 && invalid.length === 0;
+const secret = configured ? env.SESSION_SECRET : randomBytes(32).toString('hex');
+const key = configured ? Buffer.from(env.ENCRYPTION_KEY,'base64') : randomBytes(32);
+if (!configured) console.warn('Store setup mode; account and order routes disabled. Missing: '+(missing.join(', ')||'none')+'; invalid: '+(invalid.join(', ')||'none'));
 const redisURL = env.UPSTASH_REDIS_REST_URL;
-if (redisURL && new URL(redisURL).protocol !== 'https:') throw Error('Redis REST requires HTTPS');
+
 export const id = () => randomUUID();
 export const token = () => randomBytes(32).toString('base64url');
 export function digest(value) { return createHmac('sha256',secret).update(String(value)).digest('hex'); }
