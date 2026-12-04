@@ -32,7 +32,7 @@ Sign in via My account using the environment administrator email and original pa
 - Catalog filtering/sorting currently applies to each paginated batch, not the full catalog; implement indexed global filters, search and popularity, related and recently viewed products before expanding catalog.
 - Admin product variations currently use a structured JSON editor. Upload progress, drag/drop, cropping controls, video thumbnail generation and complete media reordering are not implemented.
 - Customer support is text-only with manual refresh; image attachments, live polling, conversation search and read acknowledgments remain open.
-- Single saved address, optional email configuration, basic wishlist, initial admin metrics and audit logs are implemented. Account-wide session invalidation, MFA, complete security testing, admin settings editing and advanced reporting are required before launch.
+- Single saved address, optional email configuration, basic wishlist, initial admin metrics and audit logs are implemented. MFA, complete security testing, admin settings editing and advanced reporting are required before launch.
 - Shipping, returns, privacy and terms are provisional notices, not finalized legal policies. Product structured data, complete paginated sitemap, accessibility audit and mobile browser verification remain open.
 - Redis permanent record updates and concurrent account edits need additional integration testing and transaction design. Do not enable payments until inventory and promotion concurrency are validated.
 - Media deletion failure records require operator reconciliation. Configure a recurring cleanup job and storage lifecycle policy.

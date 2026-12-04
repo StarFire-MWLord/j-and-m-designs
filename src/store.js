@@ -3,6 +3,7 @@ export const env = process.env;
 export const production = env.NODE_ENV === 'production';
 export const origin = new URL(env.PUBLIC_URL || 'http://localhost:3000').origin;
 if (production && !origin.startsWith('https:')) throw Error('PUBLIC_URL must use HTTPS in production');
+if (env.PAYMENT_PROVIDER && env.PAYMENT_PROVIDER !== 'disabled') throw Error('Unsupported payment provider');
 const required = ['SESSION_SECRET','ENCRYPTION_KEY','ADMIN_EMAIL','ADMIN_PASSWORD_HASH','UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN'];
 export const configured = required.every(k => Boolean(env[k]));
 const secret = env.SESSION_SECRET || randomBytes(32).toString('hex');
@@ -48,6 +49,8 @@ export async function page(index,offset=0,limit=24) {
 export const sessionTTL=60*60*24*14;
 export async function newSession(res,user=null,role='guest',cart=[]) {
   const raw=token(), session={user,role,csrf:token(),cart,created:Date.now()};
+  if(role==='customer'){const record=await userById(user);if(!record)throw Error('Account unavailable');session.version=record.sessionVersion||'';}
+  if(role==='admin')session.version=digest(env.ADMIN_EMAIL.toLowerCase()+'\n'+env.ADMIN_PASSWORD_HASH);
   await set(k('session',digest(raw)),session,role==='admin'?28800:sessionTTL);
   res.setHeader('Set-Cookie','jm_session='+raw+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+(role==='admin'?28800:sessionTTL)+(production?'; Secure':''));
   return {raw,...session};
@@ -56,14 +59,20 @@ export async function session(req,res) {
   const raw=(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('jm_session='))?.slice(11);
   if(raw && /^[A-Za-z0-9_-]{43}$/.test(raw)){
     const value=await get(k('session',digest(raw)));
-    if(value)return {raw,...value};
+    if(value){
+      let valid=true;
+      if(value.role==='customer'){const account=await userById(value.user);valid=Boolean(account)&&(account.sessionVersion||'')===(value.version||'');}
+      if(value.role==='admin')valid=value.version===digest(env.ADMIN_EMAIL.toLowerCase()+'\n'+env.ADMIN_PASSWORD_HASH);
+      if(valid)return {raw,...value};
+      await redis('DEL',k('session',digest(raw)));
+    }
   }
   return newSession(res);
 }
 export async function saveSession(s) {const {raw,...value}=s;const ttl=await redis('TTL',k('session',digest(raw)));if(ttl>0)await redis('SET',k('session',digest(raw)),JSON.stringify(value),'XX','EX',ttl);}
 export async function rotate(res,s,user,role) {
   await redis('DEL',k('session',digest(s.raw)));
-  return newSession(res,user,role,s.cart||[]);
+  const next=await newSession(res,user,role,s.cart||[]);if(s.code){next.code=s.code;await saveSession(next);}return next;
 }
 export async function rate(name,limit=10,seconds=900) {
   const n=await evalScript("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n",[k('rate',digest(name))],[seconds]);

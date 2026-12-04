@@ -143,7 +143,7 @@ async function route(req,res){
     if(p==='/cart/discount'){const code=text(f.code,50).toUpperCase();await db.quote(s.cart,code);s.code=code;await db.saveSession(s);return redirect(res,'/cart');}
     if(p==='/wishlist/add'||p==='/wishlist/remove'){requireRole(s,'customer');const product=await getProduct(f.id);if(p.endsWith('add')&&!db.publicProduct(product))fail(404,'Product not found.');await redis(p.endsWith('add')?'SADD':'SREM',k('wishlist',s.user),product.id);return redirect(res,'/wishlist');}
     if(p==='/checkout'){
-      requireRole(s,'customer');const user=await db.userById(s.user);if(!user.verified&&emailAvailable())fail(403,'Verify your email before submitting an order request.');
+      requireRole(s,'customer');if(!await db.rate('order-request:'+s.user,5,3600))fail(429,'Too many order requests. Try again later.');const user=await db.userById(s.user);if(!user.verified&&emailAvailable())fail(403,'Verify your email before submitting an order request.');
       const quote=await db.quote(s.cart,s.code||'');if(!quote.lines.length)fail(400,'Your bag is empty.');
       const oid=id(),a=address(f),order={...quote,id:oid,number:'JM-'+oid.slice(0,8).toUpperCase(),user:s.user,email:seal(profile(user).email,'email:'+oid),shipping:seal(a,'order:'+oid),status:'Pending Payment',paymentStatus:'Unpaid',created:now(),notes:''};
       const reqKey=k('checkout',digest(s.raw+JSON.stringify(s.cart)+JSON.stringify(a)));
@@ -151,7 +151,7 @@ async function route(req,res){
       s.cart=[];s.code='';await db.saveSession(s);return redirect(res,'/order/'+result);
     }
     if(p==='/messages/new'){
-      requireRole(s,'customer');const order=f.order?await getOrder(f.order,s):null,tid=id();
+      requireRole(s,'customer');if(!await db.rate('new-thread:'+s.user,10,3600))fail(429,'Too many new conversations. Try again later.');const order=f.order?await getOrder(f.order,s):null,tid=id();
       const t={id:tid,user:s.user,order:order?.id||'',subject:text(f.subject,150,1),status:'open',created:now(),unreadAdmin:1};
       const mid=id(),message={id:mid,sender:'customer',internal:false,created:now(),body:seal(text(f.message,4000,1),'message:'+mid)};
       await db.evalScript("redis.call('SET',KEYS[1],ARGV[1]);redis.call('ZADD',KEYS[2],ARGV[3],KEYS[1]);redis.call('ZADD',KEYS[3],ARGV[3],KEYS[1]);redis.call('SET',KEYS[4],ARGV[2]);redis.call('ZADD',KEYS[5],ARGV[3],KEYS[4]);return 1",[k('thread',tid),threadsIndex,k('userThreads',s.user),k('message',mid),k('threadMessages',tid)],[JSON.stringify(t),JSON.stringify(message),t.created]);
