@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {seal,open,equal,productInput,price,stock,publicProduct,payments,int} from '../src/store.js';
+import {esc,layout} from '../src/views.js';
+test('encrypted records round trip and authenticate context',()=>{const data=seal({email:'test@example.com'},'user:a');assert.deepEqual(open(data,'user:a'),{email:'test@example.com'});assert.throws(()=>open(data,'user:b'));});
+test('constant time comparison handles lengths',()=>{assert.equal(equal('abc','abc'),true);assert.equal(equal('abc','abd'),false);assert.equal(equal('a',''),false);});
+const base={name:'Ring',description:'Example',price:'1000',salePrice:'800',category:'Rings',gender:'Unisex',sku:'RING',variants:JSON.stringify([{sku:'A',size:'7',quantity:2}]),published:'on'};
+test('product prices and stock validated',()=>{const p=productInput(base,null);assert.equal(price(p),800);assert.equal(stock(p),2);assert.equal(publicProduct(p),true);assert.throws(()=>productInput({...base,salePrice:'1001'},null));assert.throws(()=>productInput({...base,variants:'[{"sku":"A","quantity":-1}]'},null));assert.throws(()=>int('1.5'));});
+test('HTML output escapes untrusted strings and hides admin link',()=>{assert.equal(esc('<script>'), '&lt;script&gt;');assert.ok(!layout({role:'customer',cart:[]},'Account','').includes('href="/admin"'));assert.ok(layout({role:'admin',cart:[]},'Admin','').includes('href="/admin"'));});
+test('disabled payment provider never accepts payments or webhooks',async()=>{assert.equal(payments.enabled,false);assert.equal(await payments.verifyWebhook(),false);await assert.rejects(payments.createCheckout());});
