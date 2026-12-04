@@ -2,12 +2,13 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {URL} from 'node:url';
 import bcrypt from 'bcryptjs';
+import {prepareBrand} from './src/brand.js';
 import * as db from './src/store.js';
 import * as v from './src/views.js';
 import {mediaConfigured,upload,mediaUrl,removeMedia} from './src/media.js';
 const {env,k,get,set,redis,id,token,text,int,seal,open,digest,profile,origin,production}=db;
 const port=Number(env.PORT)||3000;
-const logo=await readFile(new URL('./logo.png',import.meta.url)),css=await readFile(new URL('./public/store.css',import.meta.url));
+const logo=await readFile(new URL('./logo.png',import.meta.url)),brand=await prepareBrand(logo),css=Buffer.concat([await readFile(new URL('./public/store.css',import.meta.url)),Buffer.from('\n'+brand.css)]);
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const redirect=(res,path)=>{res.writeHead(303,{Location:path});res.end();};
 const html=(res,s,title,body,status=200,description)=>{res.writeHead(status,{'Content-Type':'text/html; charset=utf-8'});res.end(v.layout(s,title,body,description));};
@@ -70,7 +71,7 @@ async function route(req,res){
       try{if(db.configured)await redis('PING');res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({status:'ok',database:db.configured?'configured':'not configured'}));}
       catch{res.writeHead(503);return res.end('Unavailable');}
     }
-    if(p==='/logo.png'||p==='/assets/store.css'){res.writeHead(200,{'Content-Type':p.endsWith('.png')?'image/png':'text/css; charset=utf-8','Cache-Control':'public, max-age=3600'});return res.end(m==='HEAD'?undefined:p.endsWith('.png')?logo:css);}
+    if(p==='/logo.png'||p==='/assets/hero-logo.png'||p==='/assets/store.css'){res.writeHead(200,{'Content-Type':p.endsWith('.png')?'image/png':'text/css; charset=utf-8','Cache-Control':'public, max-age=3600'});return res.end(m==='HEAD'?undefined:p==='/assets/hero-logo.png'?brand.image:p.endsWith('.png')?logo:css);}
     if(p==='/robots.txt'){res.writeHead(200,{'Content-Type':'text/plain'});return res.end('User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /cart\nDisallow: /checkout\nDisallow: /orders\nDisallow: /order/\nDisallow: /support\nSitemap: '+origin+'/sitemap.xml\n');}
     if(p==='/sitemap.xml'){const list=['/','/shop','/men','/women','/featured','/new','/about','/shipping'];if(db.configured){const products=await db.page(productsIndex,0,1000);for(const product of products.filter(db.publicProduct))list.push('/product/'+product.id);}res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8'});return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+list.map(x=>'<url><loc>'+v.esc(origin+x)+'</loc></url>').join('')+'</urlset>');}
   }
@@ -220,7 +221,7 @@ async function route(req,res){
   if(m!=='GET')fail(405,'Method not allowed.');
   if(p==='/'){
     const products=(await db.page(productsIndex,0,24)).filter(db.publicProduct),featured=products.filter(x=>x.featured).slice(0,4);
-    return html(res,s,'Fine jewelry','<section class="hero editorial"><div class="hero-copy"><p class="eyebrow">THE J &amp; M COLLECTION</p><h1>Jewelry with<br><em>meaning.</em></h1><p>Jewelry for the everyday, the extraordinary, and everything in between.</p><div class="row">'+v.link('/shop','Discover jewelry')+'<a class="hero-secondary" href="/about">Our story &rarr;</a></div></div><div class="hero-art"><img class="hero-logo" src="/logo.png" width="310" height="261" alt="J &amp; M Designs"></div></section><div class="store-strip"><span>Explore the collection</span><span>Find your signature piece</span><span>Personal customer care</span></div><section class="collections"><article class="collection"><p class="eyebrow">THE WOMEN’S COLLECTION</p><h2>For her</h2>'+v.link('/women','Shop women')+'</article><article class="collection"><p class="eyebrow">THE MEN’S COLLECTION</p><h2>For him</h2>'+v.link('/men','Shop men')+'</article></section><section class="section"><h2>Featured pieces</h2>'+v.grid(featured)+'</section><section class="section"><h2>New arrivals</h2>'+v.grid(products.filter(x=>x.newArrival).slice(0,4))+'</section>');
+    return html(res,s,'Fine jewelry','<section class="hero editorial"><div class="hero-copy"><p class="eyebrow">THE J &amp; M COLLECTION</p><h1>Jewelry with<br><em>meaning.</em></h1><p>Jewelry for the everyday, the extraordinary, and everything in between.</p><div class="row">'+v.link('/shop','Discover jewelry')+'<a class="hero-secondary" href="/about">Our story &rarr;</a></div></div><div class="hero-art"><img class="hero-logo" src="/assets/hero-logo.png?v=4" width="310" height="261" alt="J &amp; M Designs"></div></section><div class="store-strip"><span>Explore the collection</span><span>Find your signature piece</span><span>Personal customer care</span></div><section class="collections"><article class="collection"><p class="eyebrow">THE WOMEN’S COLLECTION</p><h2>For her</h2>'+v.link('/women','Shop women')+'</article><article class="collection"><p class="eyebrow">THE MEN’S COLLECTION</p><h2>For him</h2>'+v.link('/men','Shop men')+'</article></section><section class="section"><h2>Featured pieces</h2>'+v.grid(featured)+'</section><section class="section"><h2>New arrivals</h2>'+v.grid(products.filter(x=>x.newArrival).slice(0,4))+'</section>');
   }
   if(['/shop','/men','/women','/featured','/new'].includes(p)){
     const off=offset(u),batch=await db.page(productsIndex,off,25),q=(u.searchParams.get('q')||'').toLowerCase().slice(0,120),category=u.searchParams.get('category')||'',material=u.searchParams.get('material')||'',gender=u.searchParams.get('gender')||'',sort=u.searchParams.get('sort')||'',min=Number(u.searchParams.get('min')||0)*100,max=Number(u.searchParams.get('max')||1000000)*100;
