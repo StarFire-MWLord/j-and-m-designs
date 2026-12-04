@@ -264,7 +264,7 @@ async function route(req,res){
   fail(404,'Page not found.');
 }
 const server=createServer(async(req,res)=>{
-  try{await route(req,res);}catch(e){if(res.headersSent){res.destroy();return;}const status=Number.isInteger(e.status)&&e.status>=400&&e.status<600?e.status:500;if(status===500)console.error('Request failed',req.method, e.name);page(res,null,status===404?'Page not found':status===500?'Service unavailable':'Request not completed','<p>'+v.esc(status===500?'An unexpected service error occurred. Try again later.':e.message)+'</p>'+v.link('/','Return home'),status);}
+  try{await route(req,res);}catch(e){if(res.headersSent){res.destroy();return;}const status=Number.isInteger(e.status)&&e.status>=400&&e.status<600?e.status:500;if(status>=500)console.error('Request failed',req.method,e.name,e.code||'',String(e.stack||'').split('\n').slice(1,5).map(line=>line.trim().replace(/https?:\/\/\S+/g,'[redacted]')).join(' | '));page(res,null,status===404?'Page not found':status===500?'Service unavailable':'Request not completed','<p>'+v.esc(status===500?'An unexpected service error occurred. Try again later.':e.message)+'</p>'+v.link('/','Return home'),status);}
 });
 server.requestTimeout=180000;server.headersTimeout=15000;server.keepAliveTimeout=5000;
 server.listen(port,'0.0.0.0',()=>console.log('J & M Designs listening on port '+port));
